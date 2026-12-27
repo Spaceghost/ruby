@@ -1,0 +1,15 @@
+--- a/lib/rubygems/security.rb
++++ b/lib/rubygems/security.rb
+@@ -491,3 +491,12 @@
+   def self.create_digest(algorithm = DIGEST_NAME)
++    unless Gem::HAVE_OPENSSL
++      require "digest/sha2"
++      case algorithm
++      when "SHA256" then return Digest::SHA256.new
++      when "SHA384" then return Digest::SHA384.new
++      when "SHA512" then return Digest::SHA512.new
++      else raise ArgumentError, "Unsupported gem checksum algorithm: #{algorithm}"
++      end
++    end
+     OpenSSL::Digest.new(algorithm)
+   end

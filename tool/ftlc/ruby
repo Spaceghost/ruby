@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
-exec "$root/libexec/ruby" --disable-gems -I"$root/lib" "$@"
+exec "$root/libexec/ruby" --enable=gems -I"$root/lib/ruby/4.2.0+0/x86_64-linux-musl" -I"$root/lib" "$@"

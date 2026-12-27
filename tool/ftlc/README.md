@@ -1,54 +1,73 @@
-# Experimental FTLC build of CRuby 4.2.0dev
+# Experimental CRuby 4.2.0dev with static native extensions
 
-Extract the Linux x86-64 archive and keep the directory together. Use
-`bin/ruby -v` and `bin/ruby build/smoke.rb` from the extracted directory.
-The launcher locates the bundled Ruby library relative to itself. The static
-ELF in `libexec/ruby` targets Haswell (AVX2 and BMI2). The launcher needs
-a POSIX shell and dirname.
+Extract the entire archive on Linux x86-64 (Haswell or newer, AVX2 and BMI2).
+Put its bin directory on PATH. The shell launchers locate the bundled libraries
+and rbconfig.rb relative to themselves. Keep the directory together.
 
-This is a development interpreter for testing. It includes static encodings,
-transcoders and a selection of pure Ruby library files. It omits the ext/
-modules (including socket, OpenSSL and zlib), RubyGems, Bundler and both JITs.
-Libraries that depend on those components can fail to load. There is no
-extension development kit. FTLC links at a fixed address. Use trusted inputs.
+```sh
+bin/ruby -v
+bin/ruby build/smoke.rb
+bin/ruby build/native-smoke.rb
+bin/gem --version
+bin/bundle --version
+TMPDIR="$PWD" build/offline.sh "$PWD"
+```
 
-## What changed
+The offline check builds a small pure Ruby gem, installs it in a fresh
+temporary directory and runs it through Bundler. It leaves the test directory
+for inspection. Use trusted local files only.
 
-The interpreter and generated config.h are unchanged from the build of
-[ruby/ruby master at 129813d698](https://github.com/ruby/ruby/commit/129813d6985e5c5658b1d1344072b26cbf4679dd)
-with the configure options in build.sh. No Ruby source patches are required
-for this target. The build uses a forced include for C17 booleans, forward
-declarations, Linux definitions and a frame-address fallback for Prism.
-Three header checks are overridden. The final link passes encoding objects
-directly and uses Ruby's static transcoder names.
+## Scope
+
+The executable includes static encodings and transcoders, socket, JSON,
+Psych with libyaml, zlib, Date, StringIO, StringScanner, Digest, console,
+coverage, object space, Ripper and rbconfig/sizeof. See native.sh for the
+complete list. Linux socket compatibility is partial. The reverse service
+lookup covers FTLC's built-in service names.
+
+FTLC cannot load shared objects or link external Rust archives. This build
+cannot install arbitrary native gems and has no YJIT or ZJIT. OpenSSL is
+absent, so HTTPS gem downloads, certificate verification and gem signing are
+unavailable. Use local pure Ruby gems. The continuation extension is omitted
+because callcc crashed during testing. This fixed-address development build
+has known test failures and is unsuitable for production.
+
+## Source and compatibility
+
+The interpreter uses [CRuby master at 129813d698](https://github.com/ruby/ruby/commit/129813d6985e5c5658b1d1344072b26cbf4679dd).
+The build uses an injected Linux header, C17 mode, configure overrides,
+pthread coroutines, explicit extension feature definitions and a static link.
+No CRuby interpreter source or generated config.h edits are needed.
+The launcher enables RubyGems. During packaging, gem-digest.patch changes
+the bundled RubyGems checksum factory to use standard Digest SHA-2 classes
+when OpenSSL is missing. Unsupported checksum names raise an error.
 
 [Patched FTLC](https://github.com/Spaceghost/ftlc/commit/0250806de2e39095037439ed98780aa3c12d37e3)
-honors caller-provided pthread stacks and implements deferred cancellation at
-pthread_testcancel and private condition waits, including timed waits.
-It does not implement every POSIX cancellation point or asynchronous cancellation.
+honors caller-provided pthread stacks and supports deferred cancellation
+at pthread_testcancel and private condition waits, including timed waits.
 See [stack handling](https://github.com/rysana-os/ftlc/issues/689) and
 [cancellation](https://github.com/rysana-os/ftlc/issues/690).
 
 ## Rebuild
 
-Use Linux x86-64 (tested on Alpine), GNU make, ar, autoconf, bison, git,
-a host Ruby (tested with 4.0.10), and a clean build directory. Build stage1
-following docs/build.md at the FTLC commit above and put it on PATH as ftlc.
-Use absolute paths without spaces. Set S to the original Ruby checkout at
-129813d698, C to the FTLC checkout and RECIPE to the directory containing
-this file in the repository (or build/ in the archive).
+Use a clean out-of-tree build directory on Linux x86-64 with GNU make,
+ar, Git, autoconf, bison and a host Ruby with ERB and YAML (tested with
+4.0.10). Build stage1 following docs/build.md at the FTLC commit above
+and put it on PATH as ftlc. Use absolute paths without spaces.
+
+Set S to the original Ruby checkout at 129813d698, C to the patched FTLC
+checkout, Z to madler/zlib v1.3.2 (da607da7), Y to yaml/libyaml 0.2.5
+(2c891fc7) and RECIPE to tool/ftlc or the archive's build directory.
 
 ```sh
-export S C RECIPE
+export S C Z Y RECIPE
 export BASERUBY="$(command -v ruby)"
 (cd "$S" && ./autogen.sh)
 "$RECIPE/build.sh"
-./ftlc-ruby --disable-gems -I"$S/lib" "$RECIPE/smoke.rb"
-"$BASERUBY" --disable-gems "$S/bootstraptest/runner.rb" \
-  --ruby="$PWD/ftlc-ruby --disable-gems -I$S/lib -I$PWD -r$PWD/x86_64-linux-musl-fake" -q
+"$RECIPE/native.sh"
 "$RECIPE/package.sh"
 ```
 
-The bootstrap runner uses Ruby's generated build-tree configuration. The
-archive smoke test runs independently of that configuration. Neither test
-covers the full Ruby test suite.
+Use a fresh build tree after changing headers, compiler options or sources.
+The intermediate ftlc-ruby has only the core and encodings. The archive
+contains native-ruby and its matching libraries.
